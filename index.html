@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Backtest Overfitting Lab — why the best backtest is usually a mirage</title>
+<meta name="description" content="Search enough strategy variants on pure noise and the best one looks brilliant. This page quantifies the illusion with out-of-sample tests, the Deflated Sharpe Ratio and the Probability of Backtest Overfitting. Simulated data, runs in your browser.">
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--txt:#e6edf3;--mut:#8b949e;--acc:#58a6ff;--bad:#f85149;--ok:#3fb950}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+main{max-width:1040px;margin:0 auto;padding:32px 20px 80px}a{color:var(--acc)}h1{font-size:2rem;margin:.2em 0}h2{margin-top:2em;border-bottom:1px solid var(--line);padding-bottom:.3em}
+.sub{color:var(--mut);max-width:780px}.pill{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:2px 10px;font-size:.78rem;color:var(--mut);margin-right:6px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin:14px 0}.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(310px,1fr))}
+.warn{border-color:#9e6a03;background:#1f1a0e;color:#e3b341;font-size:.9rem}label{color:var(--mut);font-size:.9rem;display:block;margin-top:8px}input[type=range]{width:100%}
+button{background:#238636;color:#fff;border:0;border-radius:6px;padding:9px 16px;cursor:pointer;font-size:.95rem}canvas{width:100%;height:auto;background:#0d1117;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:.88rem}th,td{border-bottom:1px solid var(--line);padding:5px 8px;text-align:right}th:first-child,td:first-child{text-align:left}
+.val{color:var(--txt);font-weight:600}.small{font-size:.85rem;color:var(--mut)}.big{font-size:1.9rem;font-weight:700}.bad{color:var(--bad)}.ok{color:var(--ok)}code{background:#21262d;padding:1px 5px;border-radius:4px}
+.kpis{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}.kpis div{background:#0d1117;border:1px solid var(--line);border-radius:8px;padding:10px}
+</style></head><body><main>
+<span class="pill">Quantitative evaluation</span><span class="pill">Statistics</span><span class="pill">Runs in your browser</span>
+<h1>Backtest Overfitting Lab</h1>
+<p class="sub">Try enough strategy variants on a price series and the best one will look like a genius, even if the market is pure noise. This lab generates simulated returns, searches a grid of moving-average / momentum rules, crowns the best in-sample strategy, and then audits it with held-out data, the <b>Deflated Sharpe Ratio</b> and the <b>Probability of Backtest Overfitting</b> (CSCV). You control how many trials you run and whether a real edge exists.</p>
+<div class="card warn"><b>Simulated data, educational only.</b> Not investment advice, not a trading system.</div>
+
+<h2>1 · Experiment</h2>
+<div class="card"><div class="grid">
+<div><label>Strategy variants searched (trials): <span class="val" id="vK">200</span><input id="K" type="range" min="5" max="1000" value="200"></label>
+<label>History length (trading days): <span class="val" id="vT">1000</span><input id="T" type="range" min="400" max="2500" step="100" value="1000"></label></div>
+<div><label>True edge — annualised Sharpe hidden in the market: <span class="val" id="vE">0.0</span><input id="E" type="range" min="0" max="15" value="0"></label>
+<label>Seed <input id="seed" type="number" value="11" min="1" style="width:90px;background:#21262d;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px"></label></div>
+<div><button id="run">Run experiment</button> <button id="many" style="background:#21262d;border:1px solid #30363d">Repeat ×100</button><p class="small" id="msg"></p></div></div></div>
+
+<h2>2 · The verdict on the winning strategy</h2>
+<div class="kpis" id="kpi"></div>
+<div class="grid" style="margin-top:14px"><div><canvas id="cEq" width="520" height="360"></canvas></div><div><canvas id="cDist" width="520" height="360"></canvas></div></div>
+<div class="card"><p id="read" class="small"></p></div>
+
+<h2>3 · Repeat the experiment 100 times</h2>
+<div class="card"><p class="small">One run can be luck. This repeats the whole experiment across 100 seeds and reports how often the in-sample winner is genuinely profitable out of sample, and how the average in-sample Sharpe compares with the average out-of-sample Sharpe.</p><table id="rep"><tr><td>Press “Repeat ×100”.</td></tr></table></div>
+
+<h2>4 · Method</h2>
+<div class="card"><ul>
+<li><b>Market.</b> Daily returns i.i.d. Normal, 1% daily volatility, with an optional small drift giving the chosen true Sharpe. With the edge at 0 there is nothing to find.</li>
+<li><b>Strategies.</b> Long/flat rules: price above its moving average (windows 5–200), or trailing momentum positive (lookbacks 5–200), each lagged one day to avoid look-ahead. Variants are sampled up to the trial count.</li>
+<li><b>Split.</b> First 70% of history = “in-sample” (selection). Last 30% = out-of-sample, touched once.</li>
+<li><b>Deflated Sharpe Ratio</b> (Bailey &amp; López de Prado, 2014): the probability the winner's Sharpe exceeds what the best of <i>N</i> unskilled trials would reach by chance, adjusting for skewness, kurtosis and sample length.</li>
+<li><b>PBO via CSCV</b> (Bailey et al., 2016): split history into 16 blocks, repeatedly choose the best strategy on half the blocks, and check its rank on the other half. PBO is the share of splits where the in-sample winner lands below the median out of sample. Here 400 random splits are sampled.</li></ul>
+<p class="small"><b>Limitations.</b> i.i.d. Gaussian returns are the cleanest possible null; real markets have regimes and fat tails. Costs and slippage are ignored (which flatters every strategy). Built by <a href="https://www.linkedin.com/in/soubhikdas-thedeveloper">Soubhik Das</a>. MIT licensed.</p></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function rng(seed){let a=seed>>>0;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const gauss=r=>Math.sqrt(-2*Math.log(r()+1e-12))*Math.cos(2*Math.PI*r());
+/* normal cdf / inverse */
+function Phi(x){const t=1/(1+0.2316419*Math.abs(x));const d=0.3989423*Math.exp(-x*x/2);let p=d*t*(0.3193815+t*(-0.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return x>0?1-p:p}
+function PhiInv(p){const a=[-39.69683028665376,220.9460984245205,-275.9285104469687,138.357751867269,-30.66479806614716,2.506628277459239],b=[-54.47609879822406,161.5858368580409,-155.6989798598866,66.80131188771972,-13.28068155288572],c=[-0.007784894002430293,-0.3223964580411365,-2.400758277161838,-2.549732539343734,4.374664141464968,2.938163982698783],d=[0.007784695709041462,0.3224671290700398,2.445134137142996,3.754408661907416];
+  const pl=0.02425;let q,r;if(p<pl){q=Math.sqrt(-2*Math.log(p));return(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1)}
+  if(p>1-pl){q=Math.sqrt(-2*Math.log(1-p));return-(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1)}
+  q=p-.5;r=q*q;return(((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1)}
+const VOL=0.01,ANN=Math.sqrt(252);
+function market(T,edge,r){const mu=edge/ANN*VOL/ANN*1; // daily drift giving annual Sharpe=edge: mu_d = edge*VOL/sqrt(252)
+  const mud=edge*VOL/ANN;const ret=new Float64Array(T);for(let t=0;t<T;t++)ret[t]=mud+VOL*gauss(r);return ret}
+function strategies(K,r){const out=[];for(let k=0;k<K;k++){out.push({type:r()<.5?'ma':'mom',w:5+Math.floor(r()*196)})}return out}
+function positions(ret,s){const T=ret.length,price=new Float64Array(T+1);price[0]=1;for(let t=0;t<T;t++)price[t+1]=price[t]*(1+ret[t]);
+  const pos=new Int8Array(T);for(let t=1;t<T;t++){ // decide at close of t-1 using info up to t-1 -> applies to ret[t]
+    const i=t; // price index i corresponds to close of day t-1 (price[t])
+    if(i<s.w){pos[t]=0;continue}
+    if(s.type==='ma'){let m=0;for(let j=i-s.w+1;j<=i;j++)m+=price[j];m/=s.w;pos[t]=price[i]>m?1:0}
+    else pos[t]=price[i]>price[i-s.w]?1:0}
+  return pos}
+function stratRet(ret,s){const pos=positions(ret,s),x=new Float64Array(ret.length);for(let t=0;t<ret.length;t++)x[t]=pos[t]*ret[t];return x}
+function stats(x,a=0,b=x.length){const n=b-a;let m=0;for(let i=a;i<b;i++)m+=x[i];m/=n;let v=0,s3=0,s4=0;for(let i=a;i<b;i++){const d=x[i]-m;v+=d*d;s3+=d**3;s4+=d**4}v/=n;const sd=Math.sqrt(v)||1e-12;
+  return{n,mean:m,sd,sr:m/sd,skew:(s3/n)/sd**3,kurt:(s4/n)/sd**4,sra:m/sd*ANN}}
+function dsr(win,allSR,T){ // win: stats of winner (non-annualised daily SR); allSR: array of daily SRs of all trials
+  const N=allSR.length;const mean=allSR.reduce((a,b)=>a+b,0)/N;const V=allSR.reduce((a,b)=>a+(b-mean)**2,0)/Math.max(1,N-1);
+  const g=0.5772156649;const sr0=Math.sqrt(V)*((1-g)*PhiInv(1-1/N)+g*PhiInv(1-1/(N*Math.E)));
+  const den=Math.sqrt(Math.max(1e-9,1-win.skew*win.sr+(win.kurt-1)/4*win.sr**2));
+  return{dsr:Phi((win.sr-sr0)*Math.sqrt(T-1)/den),sr0,sr0a:sr0*ANN}}
+function pbo(R,S=16,samples=400,r){ // R: array of strategy returns arrays (K x T)
+  const K=R.length,T=R[0].length,bl=Math.floor(T/S);const sum=[],sq=[];
+  for(let k=0;k<K;k++){const a=[],b=[];for(let s=0;s<S;s++){let m=0,q=0;for(let t=s*bl;t<(s+1)*bl;t++){m+=R[k][t];q+=R[k][t]**2}a.push(m);b.push(q)}sum.push(a);sq.push(b)}
+  let below=0,tot=0;const logits=[];
+  for(let it=0;it<samples;it++){const idx=Array.from({length:S},(_,i)=>i);for(let i=S-1;i>0;i--){const j=Math.floor(r()*(i+1));[idx[i],idx[j]]=[idx[j],idx[i]]}
+    const IS=new Set(idx.slice(0,S/2));const sr=(k,inS)=>{let n=0,m=0,q=0;for(let s=0;s<S;s++)if(IS.has(s)===inS){n+=bl;m+=sum[k][s];q+=sq[k][s]}m/=n;const v=q/n-m*m;return m/Math.sqrt(Math.max(v,1e-18))};
+    let best=-1,bs=-1e9;const oos=new Float64Array(K);for(let k=0;k<K;k++){const s=sr(k,true);if(s>bs){bs=s;best=k}oos[k]=sr(k,false)}
+    let rank=0;for(let k=0;k<K;k++)if(oos[k]<=oos[best])rank++;const w=rank/(K+1);logits.push(Math.log(w/(1-w)));tot++;if(w<=0.5)below++}
+  return{pbo:below/tot,logits}}
+function experiment(K,T,edge,seed){
+  const r=rng(seed),ret=market(T,edge,r),strats=strategies(K,r),R=strats.map(s=>stratRet(ret,s));
+  const cut=Math.floor(T*.7);const ins=R.map(x=>stats(x,0,cut)),oos=R.map(x=>stats(x,cut,T));
+  let bi=0;ins.forEach((s,i)=>{if(s.sr>ins[bi].sr)bi=i});
+  const d=dsr(stats(R[bi],0,cut),ins.map(s=>s.sr),cut);const p=pbo(R,16,400,r);
+  const bh=stats(ret,cut,T);
+  return{K,T,cut,edge,seed,R,ret,strats,ins,oos,best:bi,winnerIS:ins[bi].sra,winnerOOS:oos[bi].sra,medIS:med(ins.map(s=>s.sra)),medOOS:med(oos.map(s=>s.sra)),dsr:d,pbo:p,bhOOS:bh.sra,cut}}
+const med=a=>{const b=[...a].sort((x,y)=>x-y);return b[Math.floor(b.length/2)]};
+const f2=v=>v.toFixed(2);
+function render(e){
+  const rank=e.oos.filter(s=>s.sr<=e.oos[e.best].sr).length/e.K;
+  $('kpi').innerHTML=`<div><div class="small">Winner in-sample Sharpe</div><div class="big ok">${f2(e.winnerIS)}</div></div>
+  <div><div class="small">Same strategy out-of-sample</div><div class="big ${e.winnerOOS>0.3?'ok':'bad'}">${f2(e.winnerOOS)}</div></div>
+  <div><div class="small">Deflated Sharpe (prob. skill)</div><div class="big ${e.dsr.dsr>0.95?'ok':'bad'}">${(e.dsr.dsr*100).toFixed(0)}%</div></div>
+  <div><div class="small">Prob. of backtest overfitting</div><div class="big ${e.pbo.pbo>0.5?'bad':'ok'}">${(e.pbo.pbo*100).toFixed(0)}%</div></div>
+  <div><div class="small">Winner's OOS percentile among all trials</div><div class="big">${(rank*100).toFixed(0)}%</div></div>`;
+  $('read').textContent=`Searching ${e.K} variants, the best in-sample strategy shows an annualised Sharpe of ${f2(e.winnerIS)}. Chance alone would produce about ${f2(e.dsr.sr0a)} from the best of ${e.K} unskilled trials (the deflation benchmark). Out of sample the same strategy delivers ${f2(e.winnerOOS)}; buy-and-hold delivers ${f2(e.bhOOS)}. `+(e.edge===0?'There is no edge in this market, so any apparent skill is selection bias.':'There is a real edge here, so watch how many trials it takes before noise and signal become hard to tell apart.');
+  // equity chart
+  let cv=$('cEq'),x=cv.getContext('2d');x.clearRect(0,0,520,360);const L=44,T0=30,w=460,h=290;
+  const eq=a=>{let v=1;const o=[v];for(let t=0;t<a.length;t++){v*=1+a[t];o.push(v)}return o};const w_=eq(e.R[e.best]),b_=eq(e.ret);
+  const lo=Math.min(...w_,...b_),hi=Math.max(...w_,...b_),Y=v=>T0+h-h*(Math.log(v)-Math.log(lo))/(Math.log(hi)-Math.log(lo)+1e-9),X=i=>L+w*i/(w_.length-1);
+  x.fillStyle='#e6edf3';x.font='bold 14px sans-serif';x.fillText('Winner vs buy-and-hold (log scale)',L,20);
+  x.strokeStyle='#30363d';x.strokeRect(L,T0,w,h);const cx=X(e.cut);x.setLineDash([5,4]);x.beginPath();x.moveTo(cx,T0);x.lineTo(cx,T0+h);x.stroke();x.setLineDash([]);
+  x.fillStyle='#8b949e';x.font='11px sans-serif';x.fillText('in-sample',L+8,T0+h-8);x.fillText('out-of-sample',cx+8,T0+h-8);
+  const ln=(a,c)=>{x.strokeStyle=c;x.lineWidth=1.8;x.beginPath();a.forEach((v,i)=>i?x.lineTo(X(i),Y(v)):x.moveTo(X(i),Y(v)));x.stroke()};ln(b_,'#8b949e');ln(w_,'#3fb950');
+  x.fillStyle='#3fb950';x.fillText('winner',L+8,T0+14);x.fillStyle='#8b949e';x.fillText('buy & hold',L+60,T0+14);
+  // distribution: IS vs OOS Sharpe of all trials
+  cv=$('cDist');x=cv.getContext('2d');x.clearRect(0,0,520,360);
+  x.fillStyle='#e6edf3';x.font='bold 14px sans-serif';x.fillText('Every trial: in-sample vs out-of-sample Sharpe',L,20);
+  const xs=e.ins.map(s=>s.sra),ys=e.oos.map(s=>s.sra);const mn=Math.min(...xs,...ys,-1),mx=Math.max(...xs,...ys,1);const PX=v=>L+w*(v-mn)/(mx-mn),PY=v=>T0+h-h*(v-mn)/(mx-mn);
+  x.strokeStyle='#30363d';x.strokeRect(L,T0,w,h);x.beginPath();x.moveTo(PX(0),T0);x.lineTo(PX(0),T0+h);x.moveTo(L,PY(0));x.lineTo(L+w,PY(0));x.stroke();
+  x.fillStyle='#58a6ff88';xs.forEach((v,i)=>{x.beginPath();x.arc(PX(v),PY(ys[i]),3,0,7);x.fill()});x.fillStyle='#f85149';x.beginPath();x.arc(PX(xs[e.best]),PY(ys[e.best]),6,0,7);x.fill();
+  x.fillStyle='#8b949e';x.font='11px sans-serif';x.fillText('in-sample Sharpe →',L+w-110,T0+h+16);x.save();x.translate(14,T0+h/2+40);x.rotate(-Math.PI/2);x.fillText('out-of-sample Sharpe →',0,0);x.restore();x.fillStyle='#f85149';x.fillText('● chosen winner',L+8,T0+14);
+}
+function run(){const e=experiment(+$('K').value,+$('T').value,+$('E').value/10,+$('seed').value||11);render(e);$('msg').textContent='Done.'}
+function many(){$('msg').textContent='Repeating 100 times…';setTimeout(()=>{
+  const K=+$('K').value,T=+$('T').value,E=+$('E').value/10;let isS=0,oosS=0,pos=0,dsrOK=0,pboS=0,n=100;
+  for(let i=0;i<n;i++){const e=experiment(K,T,E,1000+i);isS+=e.winnerIS;oosS+=e.winnerOOS;if(e.winnerOOS>0)pos++;if(e.dsr.dsr>0.95)dsrOK++;pboS+=e.pbo.pbo}
+  $('rep').innerHTML=`<tr><th>trials</th><th>true edge</th><th>avg winner IS Sharpe</th><th>avg winner OOS Sharpe</th><th>winner OOS &gt; 0</th><th>DSR &gt; 95%</th><th>avg PBO</th></tr><tr><td>${K}</td><td>${E.toFixed(1)}</td><td>${f2(isS/n)}</td><td>${f2(oosS/n)}</td><td>${pos}%</td><td>${dsrOK}%</td><td>${(pboS/n*100).toFixed(0)}%</td></tr>`;
+  $('msg').textContent='Done (100 seeds).'},30)}
+['K','T','E'].forEach(id=>$(id).oninput=()=>{$('v'+id).textContent=id==='E'?(+$('E').value/10).toFixed(1):$(id).value});
+$('run').onclick=run;$('many').onclick=many;run();
+</script></body></html>
